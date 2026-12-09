@@ -55,14 +55,14 @@ hermes config set mcp_servers.team-memory.connect_timeout 30
 http://<server-ip>:8765/mcp
 ```
 
-## 15 个 MCP 工具
+## 16 个 MCP 工具
 
 ### 记忆 CRUD
 
 | 工具 | 作用 |
 |------|------|
-| `add_team_memory` | 写入记忆，自动判定 draft/approved |
-| `search_team_memory` | 混合检索（FTS5 + 向量 + RRF），支持 trace_id |
+| `add_team_memory` | 写入记忆（自动去重），draft/approved 自动判定 |
+| `search_team_memory` | 混合检索（FTS5 + 向量 + RRF），支持 category/tags 过滤 + trace_id |
 | `delete_memory` | 删除（锚定不可删） |
 | `get_recent_memories` | 最近添加的记忆 |
 
@@ -96,6 +96,7 @@ http://<server-ip>:8765/mcp
 |------|------|
 | `list_categories` | 分类及条目数 |
 | `memory_stats` | 全量统计（含 draft/approved） |
+| `export_memories` | 导出全部记忆为 JSON（备份/迁移） |
 
 ## 核心设计
 

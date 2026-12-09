@@ -125,7 +125,7 @@ client = chromadb.PersistentClient(path=DATA_DIR)
 collection = client.get_or_create_collection(
     name=COLLECTION_NAME,
     embedding_function=ef,
-    metadata={"description": "测试团队共享记忆 v2.2 — 三层结构 + 权重沉淀"},
+    metadata={"description": "测试团队共享记忆 v2.5 — 三层结构 + 权重沉淀"},
 )
 
 # ── SQLite FTS5 持久化关键词索引 ──────────────────
@@ -343,63 +343,67 @@ mcp = MCPServer(
 )
 
 
-def _hybrid_search(query: str, top_k: int, where_filter: dict | None) -> list[dict]:
-    """混合检索：BM25 关键词 + 向量语义，RRF（倒数排名融合）结果。"""
-    all_data = collection.get(where=where_filter)
-    ids_list = all_data["ids"]
-    if not ids_list:
-        return []
-
-    docs = all_data["documents"]
-    metas = all_data["metadatas"]
-    n_docs = len(ids_list)
-
-    # ── 1. FTS5 关键词检索（SQLite 持久化，不重建）──
+def _hybrid_search(query: str, top_k: int, category: str = "", tags: str = "") -> list[dict]:
+    """混合检索：FTS5 关键词 + 向量语义，RRF 融合。只拉 top-k 结果的完整 metadata。"""
+    # ── 1. FTS5 关键词检索 ──
     fts_rows = _fts_search(query, limit=max(top_k * 4, 20))
     fts_rank: dict[str, int] = {doc_id: rank for doc_id, rank in fts_rows}
 
     # ── 2. 向量语义检索 ──
+    where_filter = None
+    if category:
+        where_filter = {"category": category}
     vec_results = collection.query(
         query_texts=[query],
-        n_results=min(n_docs, max(top_k * 4, 20)),
+        n_results=max(top_k * 4, 20),
         where=where_filter,
     )
 
-    # ── 3. RRF 融合（k=60） ──
+    # ── 3. RRF 融合（k=60）──
     RRF_K = 60
     rrf: dict[str, float] = {}
     fts_hits: set[str] = set()
     semantic_hits: set[str] = set()
 
-    # FTS5 贡献（rank 越小越好 → 转换为 RRF）
     for rank, (doc_id, _fts_rank_val) in enumerate(fts_rows):
         fts_hits.add(doc_id)
         rrf[doc_id] = rrf.get(doc_id, 0) + 1.0 / (RRF_K + rank + 1)
 
-    # 向量贡献
     for rank, doc_id in enumerate(vec_results["ids"][0]):
         semantic_hits.add(doc_id)
         rrf[doc_id] = rrf.get(doc_id, 0) + 1.0 / (RRF_K + rank + 1)
 
     both = fts_hits & semantic_hits
-
-    # ── 4. 排序 + 权重/锚定系数 ──
     sorted_pairs = sorted(rrf.items(), key=lambda x: x[1], reverse=True)[:top_k]
-    id_to_idx = {doc_id: i for i, doc_id in enumerate(ids_list)}
+    if not sorted_pairs:
+        return []
+
+    # ── 4. 只取 top-k 条完整文档 ──
+    top_ids = [doc_id for doc_id, _ in sorted_pairs]
+    result_data = collection.get(ids=top_ids)
+    id_to_idx: dict[str, int] = {doc_id: i for i, doc_id in enumerate(result_data["ids"])}
 
     now = _now_iso()
     items = []
     for doc_id, rrf_score in sorted_pairs:
-        idx = id_to_idx[doc_id]
-        meta = dict(metas[idx])
+        idx = id_to_idx.get(doc_id)
+        if idx is None:
+            continue
+        meta = dict(result_data["metadatas"][idx])
         meta = _apply_decay(meta)
+
+        # tag 过滤
+        if tags:
+            item_tags = set(t.strip() for t in meta.get("tags", "").split(","))
+            query_tags = set(t.strip() for t in tags.split(","))
+            if not query_tags & item_tags:
+                continue
 
         meta["access_count"] = meta.get("access_count", 0) + 1
         meta["last_accessed"] = now
         if not meta.get("is_pinned"):
             meta["weight"] = meta.get("weight", 1.0) + BOOST_FACTOR
 
-        # 最终分 = RRF × weight × 锚定加分 × 审核加成
         is_pinned = meta.get("is_pinned", False)
         status = meta.get("status", "approved")
         final_score = rrf_score * meta.get("weight", 1.0)
@@ -411,7 +415,7 @@ def _hybrid_search(query: str, top_k: int, where_filter: dict | None) -> list[di
 
         items.append({
             "id": doc_id,
-            "content": docs[idx],
+            "content": result_data["documents"][idx],
             "category": meta.get("category", ""),
             "author": meta.get("author", "unknown"),
             "tags": meta.get("tags", ""),
@@ -444,15 +448,15 @@ def _hybrid_search(query: str, top_k: int, where_filter: dict | None) -> list[di
     return items
 
 
-@mcp.tool(name="search_team_memory", description="混合检索团队记忆：FTS5 关键词 + 向量语义，RRF 融合。传入 trace_id 可自动关联到 trace。")
+@mcp.tool(name="search_team_memory", description="混合检索团队记忆：FTS5 关键词 + 向量语义，RRF 融合。支持 category/tags 过滤。传入 trace_id 可自动关联到 trace。")
 async def search_team_memory(
     query: str,
     category: str = "",
+    tags: str = "",
     limit: int = 5,
     trace_id: str = "",
 ) -> str:
-    where = {"category": category} if category in CATEGORIES else None
-    items = _hybrid_search(query, limit, where_filter=where)
+    items = _hybrid_search(query, limit, category=category, tags=tags)
 
     # 关联到 trace
     if trace_id and items:
@@ -538,7 +542,7 @@ async def ensure_anchors() -> str:
     }, ensure_ascii=False)
 
 
-@mcp.tool(name="add_team_memory", description="往团队共享记忆添加记录。新记忆 weight=1.0，随时间/访问自然演化。")
+@mcp.tool(name="add_team_memory", description="往团队共享记忆添加记录。自动去重（相同内容不重复写入）。新记忆 weight=1.0，随时间/访问自然演化。")
 async def add_team_memory(
     content: str,
     category: str,
@@ -547,6 +551,18 @@ async def add_team_memory(
 ) -> str:
     if category not in CATEGORIES:
         return json.dumps({"error": f"无效分类。可选：{CATEGORIES}"}, ensure_ascii=False)
+
+    # 内容去重
+    existing = collection.get(where={"category": category})
+    for i, doc in enumerate(existing.get("documents", [])):
+        if doc.strip() == content.strip():
+            return json.dumps({
+                "ok": True,
+                "id": existing["ids"][i],
+                "status": existing["metadatas"][i].get("status", "approved"),
+                "message": "内容重复，已存在相同记录",
+                "duplicate": True,
+            }, ensure_ascii=False)
 
     status = "draft" if category in DRAFT_CATEGORIES else "approved"
     doc_id = _make_id(content)
@@ -800,6 +816,38 @@ async def memory_stats() -> str:
     }, ensure_ascii=False, indent=2)
 
 
+@mcp.tool(name="export_memories", description="导出全部记忆为可读 JSON（备份/迁移用）。")
+async def export_memories(category: str = "", format: str = "json") -> str:
+    where = {"category": category} if category in CATEGORIES else None
+    all_data = collection.get(where=where)
+    if not all_data["ids"]:
+        return json.dumps({"exported": 0, "memories": []}, ensure_ascii=False)
+
+    memories = []
+    for i, doc_id in enumerate(all_data["ids"]):
+        meta = all_data["metadatas"][i]
+        memories.append({
+            "id": doc_id,
+            "content": all_data["documents"][i],
+            "category": meta.get("category", ""),
+            "author": meta.get("author", "unknown"),
+            "tags": meta.get("tags", ""),
+            "weight": meta.get("weight", 1.0),
+            "status": meta.get("status", "approved"),
+            "is_pinned": meta.get("is_pinned", False),
+            "access_count": meta.get("access_count", 0),
+            "created": meta.get("created", ""),
+            "last_accessed": meta.get("last_accessed", ""),
+        })
+
+    memories.sort(key=lambda x: x["created"], reverse=True)
+    return json.dumps({
+        "exported": len(memories),
+        "memories": memories,
+        "exported_at": _now_iso(),
+    }, ensure_ascii=False, indent=2)
+
+
 # ── 入口 ──────────────────────────────────────────
 async def main():
     # 初始化并同步 FTS5 索引
@@ -836,7 +884,7 @@ async def main():
             except Exception:
                 pass
 
-    print(f"Team Memory v2.2 starting on {HOST}:{PORT}")
+    print(f"Team Memory v2.5 starting on {HOST}:{PORT}")
     print(f"Storage: {DATA_DIR}")
     print(f"Memories: {collection.count()}  |  Pinned: {len(collection.get(where={'is_pinned': True})['ids'])}")
     print(f"Decay: {DECAY_DAYS}d  |  Boost: +{BOOST_FACTOR}/hit  |  Search: hybrid (FTS5+semantic, RRF)")
