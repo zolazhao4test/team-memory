@@ -6,7 +6,7 @@
 
 ```bash
 pip install chromadb jieba mcp
-export DASHSCOPE_API_KEY="your-bailian-api-key"
+export EMBEDDING_API_KEY="your-api-key"
 python3 server.py
 ```
 
@@ -108,7 +108,9 @@ hermes config set mcp_servers.team-memory.connect_timeout 30
 
 | 变量 | 默认 | 说明 |
 |------|------|------|
-| `DASHSCOPE_API_KEY` | — | 百炼 API Key（必填，用于 embedding） |
+| `EMBEDDING_API_KEY` | — | 任意 OpenAI 兼容 API Key（必填，用于 embedding） |
+| `EMBEDDING_API_BASE` | `https://maas.qianwenaiapi.com/compatible-mode/v1` | Embedding API 地址 |
+| `EMBEDDING_MODEL` | `text-embedding-v4` | Embedding 模型名 |
 | `TEAM_MEMORY_DIR` | `./chroma_data` | 数据存储目录 |
 | `TEAM_MEMORY_HOST` | `0.0.0.0` | 监听地址 |
 | `TEAM_MEMORY_PORT` | `8765` | 监听端口 |
@@ -117,7 +119,7 @@ hermes config set mcp_servers.team-memory.connect_timeout 30
 
 ## 技术栈
 
-- **向量存储**：ChromaDB + 百炼 text-embedding-v4
+- **向量存储**：ChromaDB + OpenAI 兼容 Embedding API（默认百炼 text-embedding-v4，可替换）
 - **关键词检索**：SQLite FTS5 + jieba 中文分词
 - **融合算法**：RRF（Reciprocal Rank Fusion, k=60）
 - **协议**：MCP Streamable HTTP

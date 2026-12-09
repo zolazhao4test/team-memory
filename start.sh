@@ -7,8 +7,8 @@ cd "$(dirname "$0")"
 export TEAM_MEMORY_DIR="${TEAM_MEMORY_DIR:-./chroma_data}"
 export TEAM_MEMORY_PORT="${TEAM_MEMORY_PORT:-8765}"
 
-if [ -z "$DASHSCOPE_API_KEY" ]; then
-  echo "错误：请设置环境变量 DASHSCOPE_API_KEY（百炼 API Key）"
+if [ -z "$EMBEDDING_API_KEY" ]; then
+  echo "错误：请设置环境变量 EMBEDDING_API_KEY（任意 OpenAI 兼容 API Key）"
   exit 1
 fi
 

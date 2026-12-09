@@ -40,9 +40,11 @@ import jieba
 
 # ── 配置 ──────────────────────────────────────────
 DATA_DIR = os.environ.get("TEAM_MEMORY_DIR", os.path.join(os.path.dirname(__file__), "chroma_data"))
-API_KEY = os.environ.get("DASHSCOPE_API_KEY", "")
-if not API_KEY:
-    print("错误：请设置环境变量 DASHSCOPE_API_KEY（百炼 API Key）")
+EMBEDDING_API_KEY = os.environ.get("EMBEDDING_API_KEY", "")
+EMBEDDING_API_BASE = os.environ.get("EMBEDDING_API_BASE", "https://maas.qianwenaiapi.com/compatible-mode/v1")
+EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "text-embedding-v4")
+if not EMBEDDING_API_KEY:
+    print("错误：请设置环境变量 EMBEDDING_API_KEY（任意 OpenAI 兼容 API Key）")
     exit(1)
 COLLECTION_NAME = "team_memory"
 HOST = os.environ.get("TEAM_MEMORY_HOST", "0.0.0.0")
@@ -114,9 +116,9 @@ ANCHOR_MEMORIES = [
 
 # ── 向量库初始化 ───────────────────────────────────
 ef = embedding_functions.OpenAIEmbeddingFunction(
-    api_key=API_KEY,
-    api_base="https://maas.qianwenaiapi.com/compatible-mode/v1",
-    model_name="text-embedding-v4",
+    api_key=EMBEDDING_API_KEY,
+    api_base=EMBEDDING_API_BASE,
+    model_name=EMBEDDING_MODEL,
 )
 
 client = chromadb.PersistentClient(path=DATA_DIR)
