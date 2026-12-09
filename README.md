@@ -10,11 +10,49 @@ export EMBEDDING_API_KEY="your-api-key"
 python3 server.py
 ```
 
-## 接入 Hermes Agent
+## 接入 Agent
+
+Team Memory 是标准 MCP Server，任何支持 MCP 的 Agent 都能接入。
+
+### Hermes Agent
 
 ```bash
 hermes config set mcp_servers.team-memory.url "http://localhost:8765/mcp"
 hermes config set mcp_servers.team-memory.connect_timeout 30
+```
+
+### Claude Desktop
+
+编辑 `~/Library/Application Support/Claude/claude_desktop_config.json`：
+
+```json
+{
+  "mcpServers": {
+    "team-memory": {
+      "url": "http://localhost:8765/mcp"
+    }
+  }
+}
+```
+
+### Cursor / VS Code（Copilot / Continue）
+
+```json
+{
+  "mcpServers": {
+    "team-memory": {
+      "url": "http://localhost:8765/mcp"
+    }
+  }
+}
+```
+
+### 通用 MCP 接入
+
+只要 Agent 支持 MCP Streamable HTTP 协议，配一行 URL 即可：
+
+```
+http://<server-ip>:8765/mcp
 ```
 
 ## 15 个 MCP 工具
