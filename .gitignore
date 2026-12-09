@@ -1,0 +1,8 @@
+chroma_data/
+fts5.db
+fts5.db-wal
+fts5.db-shm
+__pycache__/
+*.pyc
+.env
+.DS_Store
